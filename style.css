@@ -272,3 +272,18 @@ td.notes { color: var(--muted); font-size: 0.88rem; min-width: 180px; }
 }
 
 .delivery { color: var(--muted); font-size: 0.82rem; margin-top: 4px; }
+
+.option-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  margin-top: 14px;
+  font-size: 0.92rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+.option-row input { margin-top: 3px; width: 16px; height: 16px; flex: none; }
+.option-row strong { color: var(--text); }

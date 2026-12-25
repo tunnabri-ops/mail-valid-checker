@@ -32,8 +32,17 @@
     <textarea id="input" rows="7" spellcheck="false"
       placeholder="name@gmail.com&#10;info@company.com&#10;test@mailinator.com"></textarea>
 
+    <label class="option-row">
+      <input id="mailboxCheck" type="checkbox">
+      <span><strong>Mailbox check-ও করুন</strong> (free API দিয়ে) —
+      সার্ভার ঠিকানাটা accept করে কিনা জিজ্ঞেস করা হবে। ধীরে হয়,
+      limit আছে, আর ঠিকানাগুলো API provider-এর কাছে যাবে।
+      বড় তালিকায় আগে এটা বন্ধ রেখে চেক করুন।</span>
+    </label>
+
     <div class="actions">
       <button id="checkBtn" class="btn btn-primary" type="button">চেক করুন</button>
+      <button id="stopBtn" class="btn btn-ghost" type="button" hidden>থামান</button>
       <label class="btn btn-ghost file-btn">
         .txt / .csv ফাইল
         <input id="fileInput" type="file" accept=".txt,.csv,text/plain,text/csv" hidden>
@@ -48,9 +57,10 @@
     </div>
 
     <p class="privacy">
-      গোপনীয়তা: আপনার ইমেইল তালিকা কোনো সার্ভারে পাঠানো হয় না। শুধু domain
-      অংশটা (যেমন gmail.com) DNS lookup-এর জন্য যায়, @-এর আগের অংশ কখনোই
-      ব্রাউজার ছাড়ে না।
+      গোপনীয়তা: mailbox check বন্ধ থাকলে আপনার তালিকা কোনো সার্ভারে
+      পাঠানো হয় না — শুধু domain অংশটা (যেমন gmail.com) DNS lookup-এর
+      জন্য যায়। Mailbox check চালু করলে পুরো ঠিকানাটা free API
+      provider-এর কাছে যাবে, কারণ সার্ভারকে জিজ্ঞেস করার কাজটা তারাই করে।
     </p>
   </section>
 
@@ -101,13 +111,30 @@
       <li><strong>বানান ভুল</strong> — gmial.com লিখলে gmail.com সাজেশন।</li>
       <li><strong>SPF / DMARC</strong> — domain-এর মেইল সুরক্ষা সেটিং আছে কিনা।</li>
     </ul>
+    <h2>১০,০০০ মেইল থাকলে কীভাবে চেক করবেন</h2>
+    <ul>
+      <li><strong>ধাপ ১:</strong> .txt/.csv ফাইলটা বসান, mailbox check
+        <strong>বন্ধ</strong> রেখে চেক করুন। Syntax, disposable আর MX
+        চেক ব্রাউজারেই হয়, domain অনুযায়ী cache থাকে — ১০ হাজার
+        ঠিকানাও এভাবে চেক করা যায়, কোনো limit নেই।</li>
+      <li><strong>ধাপ ২:</strong> CSV ডাউনলোড করে Invalid গুলো বাদ
+        দিন। সাধারণত তালিকার বড় একটা অংশ এখানেই ঝরে যায়।</li>
+      <li><strong>ধাপ ৩:</strong> বাকি Valid/Risky গুলোতে mailbox
+        check চালান। Free API ধীর আর limit-ওয়ালা, তাই পুরো ১০ হাজারে
+        এটা চালালে ঘণ্টার পর ঘণ্টা লাগতে পারে এবং limit শেষ হয়ে
+        যাবে — সেজন্যই আগে ছাঁটাই।</li>
+      <li>পুরো ১০ হাজারেরই mailbox নিশ্চিত করতে হলে paid bulk
+        verifier লাগবে; কোনো free API অতগুলো free দেয় না।</li>
+    </ul>
     <h2>একটা সীমাবদ্ধতা জানা দরকার</h2>
     <p>
       ব্রাউজার থেকে কোনো mailbox সত্যিই আছে কিনা ১০০% বলা যায় না — সেটার জন্য
       মেইল সার্ভারের সঙ্গে SMTP কথা বলতে হয়, আর অনেক সার্ভার সেটা block করে
-      বা সব ঠিকানাই accept করে (catch-all)। তাই এই টুল score দেয়, গ্যারান্টি
-      নয়। আরও গভীর চেকের জন্য সঙ্গে থাকা <code>check_mail.py</code> CLI
-      ব্যবহার করুন — ওটা SMTP দিয়েও যাচাই করতে পারে, কোনো মেইল না পাঠিয়েই।
+      বা সব ঠিকানাই accept করে (catch-all)। Mailbox check চালু করলে free
+      API সেই SMTP প্রশ্নটাই করে দেয়, তবু উত্তর অনেক সময়
+      "জানা যায়নি" আসে। তাই এই টুল score দেয়, গ্যারান্টি নয়। নিজের
+      কম্পিউটার থেকে আরও গভীর চেকের জন্য সঙ্গে থাকা
+      <code>check_mail.py</code> CLI-ও আছে।
     </p>
   </section>
 </main>

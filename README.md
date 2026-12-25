@@ -19,6 +19,7 @@ Python CLI for deeper SMTP checks.
 | Typos | `gmial.com` → suggests `gmail.com` |
 | SPF / DMARC | Whether the domain publishes mail-security records |
 | Null MX | Domains that explicitly accept no mail (RFC 7505) |
+| Mailbox (optional) | SMTP-level check via a free public API (Heffl) |
 
 Each address gets a **score (0–100)** and a verdict: **Valid**, **Risky**,
 or **Invalid**, with the reasons spelled out — plus a plain answer to
@@ -31,7 +32,24 @@ comma-separated), or load a `.txt` / `.csv` file, then press **চেক কর�
 Filter the results, copy only the valid ones, or download everything as CSV.
 
 Duplicates are removed automatically, and repeated domains share a single
-DNS lookup, so long lists stay fast.
+DNS lookup, so long lists stay fast. A 10,000-address list can be checked
+this way in the browser; the table shows the first 300 rows and the CSV
+export always contains everything.
+
+### Checking a big list (e.g. 10,000 addresses)
+
+1. Load the file and run the check with **mailbox check off**. Syntax,
+   disposable and MX checks run locally with a per-domain cache and no
+   quota.
+2. Download the CSV and drop the Invalid addresses.
+3. Run the optional **mailbox check** only on the survivors. It uses a
+   free public API (Heffl, no key), which is slow (seconds per address)
+   and rate limited, so it cannot clean 10,000 addresses on its own —
+   no free API can. Verifying every mailbox in a list that size needs a
+   paid bulk verifier.
+
+Mailbox check is opt-in because it sends the full address to the API
+provider; with it off, only the domain leaves the browser.
 
 ## Privacy
 
@@ -43,8 +61,11 @@ is never transmitted anywhere.
 
 A browser cannot prove that a specific mailbox exists. That requires an
 SMTP conversation with the receiving server, and many servers refuse such
-probes or accept every address (catch-all). So this tool gives a
-well-founded score, not a guarantee.
+probes or accept every address (catch-all). The optional mailbox check
+asks a free API to run that SMTP probe, and reports `accepted`,
+`rejected`, `catch_all`, or `unknown` — unknown is common, especially
+for Gmail/Outlook. So this tool gives a well-founded score, not a
+guarantee.
 
 ## CLI (deeper check, optional)
 

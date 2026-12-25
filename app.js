@@ -7,6 +7,8 @@
 
   var input = document.getElementById('input');
   var checkBtn = document.getElementById('checkBtn');
+  var stopBtn = document.getElementById('stopBtn');
+  var mailboxCheck = document.getElementById('mailboxCheck');
   var fileInput = document.getElementById('fileInput');
   var sampleBtn = document.getElementById('sampleBtn');
   var clearBtn = document.getElementById('clearBtn');
@@ -43,7 +45,12 @@
     no_mx: 'MX record নেই — মেইল যাবে না',
     no_mx_but_has_a: 'MX নেই, তবে domain-এর A record আছে',
     dns_unreachable: 'DNS lookup করা যায়নি',
-    dns_skipped: 'DNS চেক হয়নি'
+    dns_skipped: 'DNS চেক হয়নি',
+    mailbox_accepted: 'mailbox আছে — সার্ভার ঠিকানাটা accept করেছে',
+    mailbox_rejected: 'mailbox নেই — সার্ভার ঠিকানাটা reject করেছে',
+    mailbox_catch_all: 'catch-all domain — সব ঠিকানাই accept করে, নিশ্চিত বলা যায় না',
+    mailbox_unknown: 'mailbox চেকের উত্তর পাওয়া যায়নি',
+    mailbox_rate_limited: 'free API-র limit শেষ — পরে আবার চেষ্টা করুন'
   };
 
   var VERDICT_TEXT = { valid: 'Valid', risky: 'Risky', invalid: 'Invalid' };
@@ -61,6 +68,8 @@
   var results = [];
   var activeFilter = 'all';
   var checking = false;
+  var stopRequested = false;
+  var RENDER_LIMIT = 300; // a 10k list must not build a 10k-row table
 
   function esc(text) {
     return String(text)
@@ -90,10 +99,12 @@
     document.getElementById('statRisky').textContent = counts.risky;
     document.getElementById('statInvalid').textContent = counts.invalid;
 
-    var rows = results
-      .filter(function (r) {
-        return activeFilter === 'all' || r.verdict === activeFilter;
-      })
+    var visible = results.filter(function (r) {
+      return activeFilter === 'all' || r.verdict === activeFilter;
+    });
+    var hiddenCount = Math.max(0, visible.length - RENDER_LIMIT);
+    var rows = visible
+      .slice(0, RENDER_LIMIT)
       .map(function (r) {
         var mx = r.mx.length ? esc(r.mx[0].host) : '—';
         return '<tr>' +
@@ -111,6 +122,11 @@
       })
       .join('');
 
+    if (hiddenCount > 0) {
+      rows += '<tr><td colspan="5" class="notes">আরো ' + hiddenCount +
+        'টা ফলাফল টেবিলে দেখানো হয়নি (বড় তালিকার জন্য) — ' +
+        'সবগুলো CSV ডাউনলোডে পাবেন।</td></tr>';
+    }
     resultsBody.innerHTML = rows ||
       '<tr><td colspan="5" class="notes">এই ফিল্টারে কিছু নেই।</td></tr>';
     resultsSection.hidden = results.length === 0;
@@ -125,8 +141,26 @@
       return;
     }
 
+    var useMailbox = mailboxCheck && mailboxCheck.checked;
+    if (useMailbox && parsed.emails.length > 200) {
+      var proceed = window.confirm(
+        'Mailbox check free API দিয়ে হয় — প্রতিটায় কয়েক সেকেন্ড লাগে ' +
+        'আর limit আছে। ' + parsed.emails.length + 'টা ঠিকানায় অনেক ' +
+        'সময় লাগবে এবং limit শেষ হয়ে যেতে পারে।\n\n' +
+        'ভালো পথ: আগে mailbox check ছাড়া পুরো তালিকা চেক করে ' +
+        'Invalid গুলো বাদ দিন, তারপর শুধু Valid/Risky গুলোতে ' +
+        'mailbox check চালান।\n\nতবুও এখনই চালাবেন?');
+      if (!proceed) {
+        statusEl.textContent =
+          'ঠিক আছে — mailbox check বন্ধ করে আগে পুরো তালিকা চেক করুন।';
+        return;
+      }
+    }
+
     checking = true;
+    stopRequested = false;
     checkBtn.disabled = true;
+    stopBtn.hidden = false;
     results = [];
     render();
 
@@ -142,42 +176,61 @@
     var collected = new Map();
 
     async function worker() {
-      while (queue.length > 0) {
+      while (queue.length > 0 && !stopRequested) {
         var email = queue.shift();
-        var result = await V.validateEmail(email, { domainCache: domainCache });
+        var result = await V.validateEmail(email, {
+          domainCache: domainCache,
+          mailbox: useMailbox
+        });
         collected.set(email, result);
         done++;
         progressBar.style.width = Math.round((done / total) * 100) + '%';
-        statusEl.textContent = 'চেক হচ্ছে… ' + done + ' / ' + total;
+        statusEl.textContent = 'চেক হচ্ছে… ' + done + ' / ' + total +
+          (useMailbox ? ' (mailbox check ধীরে হয়)' : '');
+        if (done % 1000 === 0) {
+          results = parsed.emails
+            .filter(function (e) { return collected.has(e); })
+            .map(function (e) { return collected.get(e); });
+          render();
+        }
       }
     }
 
+    // Local checks are fast and domain-cached, so they can run wide.
+    // Mailbox API calls are slow and rate limited, so they run narrow.
+    var concurrency = useMailbox ? 2 : 8;
     var workers = [];
-    for (var i = 0; i < Math.min(6, total); i++) workers.push(worker());
+    for (var i = 0; i < Math.min(concurrency, total); i++) workers.push(worker());
     await Promise.all(workers);
 
-    // Keep the order the user pasted them in.
-    results = parsed.emails.map(function (email) { return collected.get(email); });
+    // Keep the order the user pasted them in; on stop, keep what finished.
+    results = parsed.emails
+      .filter(function (email) { return collected.has(email); })
+      .map(function (email) { return collected.get(email); });
     render();
 
-    var note = 'শেষ: ' + total + 'টা চেক হয়েছে।';
+    var note = stopRequested
+      ? 'থামানো হয়েছে: ' + results.length + ' / ' + total + 'টা চেক হয়েছে।'
+      : 'শেষ: ' + total + 'টা চেক হয়েছে।';
     if (parsed.duplicates > 0) {
       note += ' ' + parsed.duplicates + 'টা duplicate বাদ গেছে।';
     }
     statusEl.textContent = note;
     progressWrap.hidden = true;
     checkBtn.disabled = false;
+    stopBtn.hidden = true;
     checking = false;
   }
 
   function toCsv() {
-    var lines = ['email,verdict,score,mx,suggestion,notes'];
+    var lines = ['email,verdict,score,mx,mailbox,suggestion,notes'];
     results.forEach(function (r) {
       var cells = [
         r.email,
         r.verdict,
         r.score,
         r.mx.length ? r.mx[0].host : '',
+        r.mailbox ? r.mailbox.status : '',
         r.suggestion ? r.local + '@' + r.suggestion : '',
         reasonText(r)
       ].map(function (cell) {
@@ -189,6 +242,11 @@
   }
 
   checkBtn.addEventListener('click', runCheck);
+
+  stopBtn.addEventListener('click', function () {
+    stopRequested = true;
+    statusEl.textContent = 'থামানো হচ্ছে… চলমান চেকগুলো শেষ হলেই থামবে।';
+  });
 
   input.addEventListener('keydown', function (event) {
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') runCheck();

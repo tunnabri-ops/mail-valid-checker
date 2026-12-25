@@ -161,3 +161,88 @@ test('parseBulk: splits, strips punctuation, de-duplicates', () => {
     ['a@gmail.com', 'b@yahoo.com', 'c@x.io', 'd@x.io']);
   assert.equal(duplicates, 1);
 });
+
+test('mailbox: accepted mailbox boosts the score', async () => {
+  const fetchFn = async (url) => {
+    if (url.includes('heffl')) {
+      return {
+        ok: true, status: 200,
+        json: async () => ({
+          status: 'likely_deliverable', reason: 'smtp_pass',
+          checks: { smtp: 'pass', catchAll: false }
+        })
+      };
+    }
+    return gmailFetch(url);
+  };
+  const result = await V.validateEmail('someone@gmail.com',
+    { fetchFn, mailbox: true });
+  assert.equal(result.mailbox.status, 'accepted');
+  assert.equal(result.verdict, 'valid');
+  assert.ok(result.reasons.includes('mailbox_accepted'));
+});
+
+test('mailbox: rejected mailbox makes the address invalid', async () => {
+  const fetchFn = async (url) => {
+    if (url.includes('heffl')) {
+      return {
+        ok: true, status: 200,
+        json: async () => ({
+          status: 'undeliverable', reason: 'no_mailbox',
+          checks: { smtp: 'fail', catchAll: false }
+        })
+      };
+    }
+    return gmailFetch(url);
+  };
+  const result = await V.validateEmail('ghost@gmail.com',
+    { fetchFn, mailbox: true });
+  assert.equal(result.mailbox.status, 'rejected');
+  assert.equal(result.verdict, 'invalid');
+  assert.ok(result.score <= 5);
+});
+
+test('mailbox: catch-all and unknown are reported honestly', async () => {
+  const catchAll = await V.checkMailbox('a@company.com', {
+    fetchFn: async () => ({
+      ok: true, status: 200,
+      json: async () => ({
+        status: 'unknown', reason: 'catch_all',
+        checks: { smtp: 'unknown', catchAll: true }
+      })
+    })
+  });
+  assert.equal(catchAll.status, 'catch_all');
+
+  const unknown = await V.checkMailbox('a@company.com', {
+    fetchFn: async () => ({
+      ok: true, status: 200,
+      json: async () => ({
+        status: 'unknown', reason: 'smtp_unavailable',
+        checks: { smtp: 'unknown', catchAll: null }
+      })
+    })
+  });
+  assert.equal(unknown.status, 'unknown');
+});
+
+test('mailbox: HTTP 429 is rate_limited, not a verdict', async () => {
+  const result = await V.checkMailbox('a@company.com', {
+    fetchFn: async () => ({ ok: false, status: 429, json: async () => ({}) })
+  });
+  assert.equal(result.status, 'rate_limited');
+});
+
+test('mailbox: API quota is not spent on disposable addresses', async () => {
+  let apiCalls = 0;
+  const fetchFn = async (url) => {
+    if (url.includes('heffl')) apiCalls++;
+    return fakeFetch([
+      ['type=MX', { Status: 0, Answer: [{ type: 15, data: '10 mail.mailinator.com.' }] }]
+    ])(url);
+  };
+  const result = await V.validateEmail('test@mailinator.com',
+    { fetchFn, mailbox: true });
+  assert.equal(apiCalls, 0);
+  assert.equal(result.mailbox, null);
+});

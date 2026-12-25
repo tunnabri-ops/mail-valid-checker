@@ -335,6 +335,75 @@ async function lookupDomain(domain, fetchFn) {
   return result;
 }
 
+
+/**
+ * Optional mailbox check through a free public API (Heffl).
+ *
+ * This is the one check a browser cannot do itself: asking the
+ * receiving mail server whether the exact mailbox accepts mail.
+ * The address is sent to the API provider, so the UI must make this
+ * opt-in. Anonymous access is rate limited and each call can take
+ * several seconds, so this suits small lists, not bulk cleaning:
+ * run the local checks first and only send the survivors here.
+ *
+ * Returns status: accepted | rejected | catch_all | unknown |
+ * rate_limited. "unknown" is an honest answer, not a failure to hide.
+ */
+async function checkMailbox(email, options) {
+  const opts = options || {};
+  const fetchFn = opts.fetchFn ||
+    (typeof fetch !== 'undefined' ? fetch.bind(globalThis) : null);
+  const timeoutMs = opts.timeoutMs || 20000;
+  if (!fetchFn) return { status: 'unknown', provider: 'Heffl', reason: 'no_fetch' };
+
+  let timer = null;
+  let signal;
+  if (typeof AbortController !== 'undefined') {
+    const controller = new AbortController();
+    signal = controller.signal;
+    timer = setTimeout(() => controller.abort(), timeoutMs);
+  }
+
+  try {
+    const res = await fetchFn('https://api.heffl.com/api/public-tools/email/verify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email }),
+      signal
+    });
+    if (res.status === 429) {
+      return { status: 'rate_limited', provider: 'Heffl', reason: 'http_429' };
+    }
+    if (!res.ok) {
+      return { status: 'unknown', provider: 'Heffl', reason: 'http_' + res.status };
+    }
+    const data = await res.json();
+    const checks = data.checks || {};
+    const status = String(data.status || '').toLowerCase();
+
+    if (checks.catchAll === true || status.includes('catch')) {
+      return { status: 'catch_all', provider: 'Heffl', reason: data.reason || 'catch_all' };
+    }
+    if (checks.smtp === 'pass' || status === 'deliverable' ||
+        status === 'likely_deliverable' || status === 'valid') {
+      return { status: 'accepted', provider: 'Heffl', reason: data.reason || 'smtp_pass' };
+    }
+    if (checks.smtp === 'fail' || status === 'undeliverable' ||
+        status === 'invalid' || status === 'likely_undeliverable') {
+      return { status: 'rejected', provider: 'Heffl', reason: data.reason || 'smtp_fail' };
+    }
+    return { status: 'unknown', provider: 'Heffl', reason: data.reason || status || 'unknown' };
+  } catch (err) {
+    return {
+      status: 'unknown',
+      provider: 'Heffl',
+      reason: err && err.name === 'AbortError' ? 'timeout' : 'network_error'
+    };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 /**
  * Full check for one address.
  * options: { fetchFn, dns = true, domainCache = Map }
@@ -355,6 +424,7 @@ async function validateEmail(raw, options) {
     role: false,
     freeProvider: false,
     suggestion: null,
+    mailbox: null,
     mx: [],
     spf: false,
     dmarc: false,
@@ -428,6 +498,28 @@ async function validateEmail(raw, options) {
     result.reasons.push('dns_skipped');
   }
 
+  // Mailbox probe is opt-in and only worth spending API quota on
+  // addresses that already passed syntax + MX and are not disposable.
+  if (opts.mailbox && result.mx.length > 0 && !result.disposable &&
+      !result.reasons.includes('domain_not_found')) {
+    const mailbox = await checkMailbox(syntax.email, { fetchFn });
+    result.mailbox = mailbox;
+    if (mailbox.status === 'accepted') {
+      result.reasons.push('mailbox_accepted');
+      if (!result.role) score = Math.max(score, 90);
+    } else if (mailbox.status === 'rejected') {
+      result.reasons.push('mailbox_rejected');
+      score = Math.min(score, 5);
+    } else if (mailbox.status === 'catch_all') {
+      result.reasons.push('mailbox_catch_all');
+      score -= 10;
+    } else if (mailbox.status === 'rate_limited') {
+      result.reasons.push('mailbox_rate_limited');
+    } else {
+      result.reasons.push('mailbox_unknown');
+    }
+  }
+
   result.score = Math.max(0, Math.min(100, score));
   result.verdict =
     result.score >= 80 ? 'valid' : result.score >= 45 ? 'risky' : 'invalid';
@@ -466,6 +558,7 @@ const api = {
   levenshtein,
   parseMx,
   lookupDomain,
+  checkMailbox,
   validateEmail,
   parseBulk
 };
