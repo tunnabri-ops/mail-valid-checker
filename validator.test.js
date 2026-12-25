@@ -1,0 +1,163 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const V = require('./validator.js');
+
+test('syntax: good addresses pass', () => {
+  for (const email of [
+    'name@gmail.com',
+    'first.last+tag@sub.company.co.uk',
+    'a_b-c@x.io',
+    "o'neil@example.com"
+  ]) {
+    const result = V.checkSyntax(email);
+    assert.equal(result.ok, true, email + ' -> ' + result.reasons.join(','));
+  }
+});
+
+test('syntax: bad addresses fail with a reason', () => {
+  const cases = {
+    '': 'empty',
+    'not-an-email': 'missing_at',
+    'a@b@c.com': 'multiple_at',
+    '@gmail.com': 'local_empty',
+    '.name@gmail.com': 'local_dot_edge',
+    'na..me@gmail.com': 'local_double_dot',
+    'name@gmail': 'domain_no_dot',
+    'name@-gmail.com': 'domain_bad_label',
+    'name@gmail.c': 'tld_invalid',
+    'na me@gmail.com': 'spaces'
+  };
+  for (const [email, reason] of Object.entries(cases)) {
+    const result = V.checkSyntax(email);
+    assert.equal(result.ok, false, email);
+    assert.ok(result.reasons.includes(reason),
+      email + ' should include ' + reason + ', got ' + result.reasons);
+  }
+});
+
+test('typo suggestion', () => {
+  assert.equal(V.suggestDomain('gmial.com'), 'gmail.com');
+  assert.equal(V.suggestDomain('gmail.con'), 'gmail.com');
+  assert.equal(V.suggestDomain('outlok.com'), 'outlook.com');
+  assert.equal(V.suggestDomain('gmail.com'), null);
+  assert.equal(V.suggestDomain('prothomalo.com'), null);
+});
+
+function fakeFetch(routes) {
+  return async (url) => {
+    for (const [needle, body] of routes) {
+      if (url.includes(needle)) {
+        return { ok: true, status: 200, json: async () => body };
+      }
+    }
+    return {
+      ok: true, status: 200,
+      json: async () => ({ Status: 0, Answer: [] })
+    };
+  };
+}
+
+const gmailFetch = fakeFetch([
+  ['name=gmail.com&type=MX', {
+    Status: 0,
+    Answer: [
+      { type: 15, data: '20 alt2.gmail-smtp-in.l.google.com.' },
+      { type: 15, data: '5 gmail-smtp-in.l.google.com.' }
+    ]
+  }],
+  ['name=gmail.com&type=TXT', {
+    Status: 0,
+    Answer: [{ type: 16, data: '"v=spf1 include:_spf.google.com ~all"' }]
+  }],
+  ['name=_dmarc.gmail.com&type=TXT', {
+    Status: 0,
+    Answer: [{ type: 16, data: '"v=DMARC1; p=none"' }]
+  }]
+]);
+
+test('validate: real domain with MX is valid, MX sorted by priority', async () => {
+  const result = await V.validateEmail('someone@gmail.com',
+    { fetchFn: gmailFetch });
+  assert.equal(result.verdict, 'valid');
+  assert.equal(result.score, 100);
+  assert.equal(result.mx[0].host, 'gmail-smtp-in.l.google.com');
+  assert.equal(result.spf, true);
+  assert.equal(result.dmarc, true);
+  assert.equal(result.freeProvider, true);
+});
+
+test('validate: disposable domain is risky even with MX', async () => {
+  const fetchFn = fakeFetch([
+    ['type=MX', { Status: 0, Answer: [{ type: 15, data: '10 mail.mailinator.com.' }] }]
+  ]);
+  const result = await V.validateEmail('test@mailinator.com', { fetchFn });
+  assert.equal(result.disposable, true);
+  assert.equal(result.verdict, 'risky');
+  assert.equal(result.score, 55);
+});
+
+test('validate: role account loses points', async () => {
+  const result = await V.validateEmail('info@gmail.com',
+    { fetchFn: gmailFetch });
+  assert.equal(result.role, true);
+  assert.equal(result.score, 85);
+});
+
+test('validate: NXDOMAIN domain is invalid', async () => {
+  const fetchFn = fakeFetch([
+    ['type=MX', { Status: 3, Answer: [] }]
+  ]);
+  const result = await V.validateEmail('a@no-such-domain-xyz.com', { fetchFn });
+  assert.equal(result.verdict, 'invalid');
+  assert.ok(result.reasons.includes('domain_not_found'));
+});
+
+test('validate: null MX means the domain accepts no mail', async () => {
+  const fetchFn = fakeFetch([
+    ['type=MX', { Status: 0, Answer: [{ type: 15, data: '0 .' }] }]
+  ]);
+  const result = await V.validateEmail('a@example.com', { fetchFn });
+  assert.equal(result.verdict, 'invalid');
+  assert.ok(result.reasons.includes('domain_accepts_no_mail'));
+});
+
+test('validate: typo domain suggests the fix', async () => {
+  const fetchFn = fakeFetch([
+    ['type=MX', { Status: 3, Answer: [] }]
+  ]);
+  const result = await V.validateEmail('karim@gmial.com', { fetchFn });
+  assert.equal(result.suggestion, 'gmail.com');
+  assert.equal(result.verdict, 'invalid');
+});
+
+test('validate: syntax failure short-circuits DNS', async () => {
+  let called = false;
+  const fetchFn = async () => { called = true; throw new Error('no'); };
+  const result = await V.validateEmail('not-an-email', { fetchFn });
+  assert.equal(result.verdict, 'invalid');
+  assert.equal(result.score, 0);
+  assert.equal(called, false);
+});
+
+test('validate: domain cache shares one lookup', async () => {
+  let mxCalls = 0;
+  const fetchFn = async (url) => {
+    if (url.includes('type=MX')) mxCalls++;
+    return gmailFetch(url);
+  };
+  const cache = new Map();
+  await V.validateEmail('a@gmail.com', { fetchFn, domainCache: cache });
+  await V.validateEmail('b@gmail.com', { fetchFn, domainCache: cache });
+  assert.equal(mxCalls, 1);
+});
+
+test('parseBulk: splits, strips punctuation, de-duplicates', () => {
+  const { emails, duplicates } = V.parseBulk(
+    'a@gmail.com, b@yahoo.com\na@gmail.com; "c@x.io" <d@x.io>.'
+  );
+  assert.deepEqual(emails,
+    ['a@gmail.com', 'b@yahoo.com', 'c@x.io', 'd@x.io']);
+  assert.equal(duplicates, 1);
+});

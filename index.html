@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MailValid Checker — ইমেইল যাচাই টুল</title>
+<meta name="description" content="একটি বা অনেকগুলো ইমেইল ঠিকানা যাচাই করুন: syntax, MX record, disposable domain, typo — সব ব্রাউজারেই।">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <div class="brand">
+      <svg class="brand-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg>
+      <span>MailValid Checker</span>
+    </div>
+    <span class="tagline">ইমেইল ঠিকানা যাচাই</span>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="card">
+    <h1>ইমেইল valid কিনা চেক করুন</h1>
+    <p class="lead">
+      একটি বা অনেকগুলো ইমেইল বসান। টুলটি syntax, domain-এর MX record,
+      disposable (অস্থায়ী) domain, role account আর সাধারণ বানান ভুল চেক করে
+      প্রতিটির score দেবে — আর সরাসরি বলবে <strong>এই ঠিকানায় মেইল পাঠানো
+      যাবে কিনা</strong>, ঝুঁকি আছে কিনা, নাকি পাঠালে যাবেই না।
+    </p>
+
+    <label class="field-label" for="input">ইমেইল ঠিকানা (প্রতি লাইনে একটি, বা কমা দিয়ে)</label>
+    <textarea id="input" rows="7" spellcheck="false"
+      placeholder="name@gmail.com&#10;info@company.com&#10;test@mailinator.com"></textarea>
+
+    <div class="actions">
+      <button id="checkBtn" class="btn btn-primary" type="button">চেক করুন</button>
+      <label class="btn btn-ghost file-btn">
+        .txt / .csv ফাইল
+        <input id="fileInput" type="file" accept=".txt,.csv,text/plain,text/csv" hidden>
+      </label>
+      <button id="sampleBtn" class="btn btn-ghost" type="button">নমুনা বসান</button>
+      <button id="clearBtn" class="btn btn-ghost" type="button">মুছুন</button>
+    </div>
+
+    <p id="status" class="status" role="status"></p>
+    <div id="progressWrap" class="progress-wrap" hidden>
+      <div id="progressBar" class="progress-bar"></div>
+    </div>
+
+    <p class="privacy">
+      গোপনীয়তা: আপনার ইমেইল তালিকা কোনো সার্ভারে পাঠানো হয় না। শুধু domain
+      অংশটা (যেমন gmail.com) DNS lookup-এর জন্য যায়, @-এর আগের অংশ কখনোই
+      ব্রাউজার ছাড়ে না।
+    </p>
+  </section>
+
+  <section id="resultsSection" class="card" hidden>
+    <div class="stats">
+      <div class="stat"><span class="stat-num" id="statTotal">0</span><span class="stat-label">মোট</span></div>
+      <div class="stat stat-valid"><span class="stat-num" id="statValid">0</span><span class="stat-label">Valid</span></div>
+      <div class="stat stat-risky"><span class="stat-num" id="statRisky">0</span><span class="stat-label">Risky</span></div>
+      <div class="stat stat-invalid"><span class="stat-num" id="statInvalid">0</span><span class="stat-label">Invalid</span></div>
+    </div>
+
+    <div class="toolbar">
+      <div class="filters" role="group" aria-label="ফিল্টার">
+        <button class="chip chip-active" data-filter="all" type="button">সব</button>
+        <button class="chip" data-filter="valid" type="button">Valid</button>
+        <button class="chip" data-filter="risky" type="button">Risky</button>
+        <button class="chip" data-filter="invalid" type="button">Invalid</button>
+      </div>
+      <div class="toolbar-actions">
+        <button id="copyValidBtn" class="btn btn-ghost btn-small" type="button">Valid গুলো কপি</button>
+        <button id="exportBtn" class="btn btn-ghost btn-small" type="button">CSV ডাউনলোড</button>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>ইমেইল</th>
+            <th>ফলাফল</th>
+            <th>Score</th>
+            <th>MX server</th>
+            <th>বিবরণ</th>
+          </tr>
+        </thead>
+        <tbody id="resultsBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card notes">
+    <h2>কী কী চেক হয়</h2>
+    <ul>
+      <li><strong>Syntax</strong> — @, dot, দৈর্ঘ্য, অবৈধ অক্ষরসহ ঠিকানার গঠন।</li>
+      <li><strong>MX record</strong> — domain আসলেই ইমেইল গ্রহণ করে কিনা, live DNS দিয়ে।</li>
+      <li><strong>Disposable domain</strong> — mailinator, yopmail-এর মতো অস্থায়ী ঠিকানা।</li>
+      <li><strong>Role account</strong> — admin@, info@, support@ ধরনের ঠিকানা।</li>
+      <li><strong>বানান ভুল</strong> — gmial.com লিখলে gmail.com সাজেশন।</li>
+      <li><strong>SPF / DMARC</strong> — domain-এর মেইল সুরক্ষা সেটিং আছে কিনা।</li>
+    </ul>
+    <h2>একটা সীমাবদ্ধতা জানা দরকার</h2>
+    <p>
+      ব্রাউজার থেকে কোনো mailbox সত্যিই আছে কিনা ১০০% বলা যায় না — সেটার জন্য
+      মেইল সার্ভারের সঙ্গে SMTP কথা বলতে হয়, আর অনেক সার্ভার সেটা block করে
+      বা সব ঠিকানাই accept করে (catch-all)। তাই এই টুল score দেয়, গ্যারান্টি
+      নয়। আরও গভীর চেকের জন্য সঙ্গে থাকা <code>check_mail.py</code> CLI
+      ব্যবহার করুন — ওটা SMTP দিয়েও যাচাই করতে পারে, কোনো মেইল না পাঠিয়েই।
+    </p>
+  </section>
+</main>
+
+<footer class="wrap footer">
+  MailValid Checker — syntax, MX, disposable আর typo চেক, সব আপনার ব্রাউজারেই।
+</footer>
+
+<script src="validator.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
