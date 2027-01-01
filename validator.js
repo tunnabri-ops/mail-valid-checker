@@ -131,6 +131,19 @@ const TYPO_FIXES = {
   'protonmial.com': 'protonmail.com'
 };
 
+/**
+ * Disposable check that also matches subdomains: mail.temp-mail.org is
+ * just as temporary as temp-mail.org itself.
+ */
+function isDisposable(domain) {
+  if (!domain) return false;
+  const parts = String(domain).toLowerCase().split('.');
+  for (let i = 0; i < parts.length - 1; i++) {
+    if (DISPOSABLE_DOMAINS.has(parts.slice(i).join('.'))) return true;
+  }
+  return false;
+}
+
 function levenshtein(a, b) {
   const rows = a.length + 1;
   const cols = b.length + 1;
@@ -440,7 +453,7 @@ async function validateEmail(raw, options) {
   let score = 100;
   const localBase = syntax.local.toLowerCase().split('+')[0];
 
-  result.disposable = DISPOSABLE_DOMAINS.has(syntax.domain);
+  result.disposable = isDisposable(syntax.domain);
   if (result.disposable) {
     score -= 45;
     result.reasons.push('disposable');
@@ -554,6 +567,7 @@ const api = {
   FREE_PROVIDERS,
   ROLE_LOCALS,
   checkSyntax,
+  isDisposable,
   suggestDomain,
   levenshtein,
   parseMx,

@@ -14,7 +14,7 @@ Python CLI for deeper SMTP checks.
 |---|---|
 | Syntax | `@`, dots, length limits, illegal characters, TLD shape |
 | MX records | Live DNS-over-HTTPS lookup (Cloudflare, Google fallback) |
-| Disposable domains | Built-in list of ~250 temporary-mail domains |
+| Disposable domains | Built-in list of ~250 temporary-mail domains (subdomains included) |
 | Role accounts | `admin@`, `info@`, `support@`, … |
 | Typos | `gmial.com` → suggests `gmail.com` |
 | SPF / DMARC | Whether the domain publishes mail-security records |

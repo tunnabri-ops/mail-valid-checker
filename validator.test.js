@@ -246,3 +246,13 @@ test('mailbox: API quota is not spent on disposable addresses', async () => {
   assert.equal(apiCalls, 0);
   assert.equal(result.mailbox, null);
 });
+
+
+test('isDisposable: matches subdomains of disposable domains', () => {
+  assert.equal(V.isDisposable('temp-mail.org'), true);
+  assert.equal(V.isDisposable('mail.temp-mail.org'), true);
+  assert.equal(V.isDisposable('deep.mail.yopmail.com'), true);
+  assert.equal(V.isDisposable('gmail.com'), false);
+  assert.equal(V.isDisposable('nottemp-mail.org'), false);
+  assert.equal(V.isDisposable(''), false);
+});
