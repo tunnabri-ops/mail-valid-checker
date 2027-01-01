@@ -256,3 +256,14 @@ test('isDisposable: matches subdomains of disposable domains', () => {
   assert.equal(V.isDisposable('nottemp-mail.org'), false);
   assert.equal(V.isDisposable(''), false);
 });
+
+
+test('canonicalEmail: gmail dots, tags and googlemail collapse', () => {
+  assert.equal(V.canonicalEmail('A.B+news@googlemail.com'), 'ab@gmail.com');
+  assert.equal(V.canonicalEmail('a.b@outlook.com'), 'a.b@outlook.com');
+  const { emails, duplicates } = V.parseBulk(
+    'a.b@gmail.com ab+promo@gmail.com ab@googlemail.com other@gmail.com'
+  );
+  assert.deepEqual(emails, ['a.b@gmail.com', 'other@gmail.com']);
+  assert.equal(duplicates, 2);
+});

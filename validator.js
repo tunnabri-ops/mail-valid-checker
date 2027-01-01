@@ -540,6 +540,25 @@ async function validateEmail(raw, options) {
 }
 
 /**
+ * Canonical form used only for duplicate detection. Gmail ignores dots
+ * and +tags in the local part and treats googlemail.com as gmail.com,
+ * so a.b+news@gmail.com and ab@googlemail.com are one mailbox. Other
+ * providers keep their local part as-is (dots can be significant).
+ */
+function canonicalEmail(email) {
+  const text = String(email || '').trim().toLowerCase();
+  const at = text.lastIndexOf('@');
+  if (at < 0) return text;
+  let local = text.slice(0, at);
+  let domain = text.slice(at + 1);
+  if (domain === 'gmail.com' || domain === 'googlemail.com') {
+    domain = 'gmail.com';
+    local = local.split('+')[0].replace(/\./g, '');
+  }
+  return local + '@' + domain;
+}
+
+/**
  * Pull addresses out of pasted text / CSV / TXT content.
  * De-duplicates case-insensitively and reports how many repeats were dropped.
  */
@@ -552,7 +571,7 @@ function parseBulk(text) {
   const seen = new Map();
   let duplicates = 0;
   for (const token of tokens) {
-    const key = token.toLowerCase();
+    const key = canonicalEmail(token);
     if (seen.has(key)) {
       duplicates++;
     } else {
@@ -574,7 +593,8 @@ const api = {
   lookupDomain,
   checkMailbox,
   validateEmail,
-  parseBulk
+  parseBulk,
+  canonicalEmail
 };
 
 if (typeof module !== 'undefined' && module.exports) {

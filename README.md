@@ -21,6 +21,9 @@ Python CLI for deeper SMTP checks.
 | Null MX | Domains that explicitly accept no mail (RFC 7505) |
 | Mailbox (optional) | SMTP-level check via a free public API (Heffl) |
 
+Bulk lists are de-duplicated canonically: Gmail dots, `+tags` and
+`googlemail.com` variants of one mailbox count once.
+
 Each address gets a **score (0–100)** and a verdict: **Valid**, **Risky**,
 or **Invalid**, with the reasons spelled out — plus a plain answer to
 "can mail be sent to this address?": yes, maybe (bounce risk), or no.
